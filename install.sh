@@ -4,7 +4,7 @@
 # Linux Mint 22.x / Kubuntu 24.04+ / Ubuntu KDE
 # Author  : Long Nguyen
 # Script  : install-google-drive.sh
-# Version : 4.2 ngày 02.12.2026
+# Version : 4.3 ngày 02.12.2026
 #=========================================================
 
 set -Eeuo pipefail
@@ -31,7 +31,7 @@ clear 2>/dev/null || true
 
 echo -e "${BLUE}"
 echo "====================================================="
-echo "          GOOGLE DRIVE INTEGRATOR 4.2"
+echo "          GOOGLE DRIVE INTEGRATOR 4.3"
 echo "          Linux Mint / Kubuntu / Ubuntu KDE"
 echo "          Author: Long Nguyen"
 echo "====================================================="
@@ -83,13 +83,101 @@ else
 fi
 
 #=========================================================
-# 3. GRAPHICAL SESSION CHECK
+# 3. GRAPHICAL SESSION CHECK & INSTALLATION STATUS CHECK
 #=========================================================
 
 HAS_GUI=false
 if [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
     HAS_GUI=true
 fi
+
+TARGET_DIR="$HOME/GoogleDrive"
+SERVICE_DIR="$HOME/.config/systemd/user"
+SERVICE_FILE="$SERVICE_DIR/rclone-gdrive.service"
+
+IS_INSTALLED=false
+
+if [[ "$IS_MINT" == true ]]; then
+    if dpkg-query -W -f='${Status}' "gnome-online-accounts-gtk" 2>/dev/null | grep -q "install ok installed" && \
+       dpkg-query -W -f='${Status}' "gvfs-backends" 2>/dev/null | grep -q "install ok installed"; then
+        IS_INSTALLED=true
+    fi
+elif [[ "$IS_KDE" == true ]]; then
+    if [[ -f "$SERVICE_FILE" ]] || mountpoint -q "$TARGET_DIR" 2>/dev/null || pgrep -f "rclone mount.*GoogleDrive" >/dev/null 2>&1; then
+        IS_INSTALLED=true
+    fi
+fi
+
+# Hàm gỡ bỏ hoàn toàn Google Drive
+uninstall_gdrive() {
+    echo
+    warn "Đang tiến hành gỡ bỏ cấu hình Google Drive khỏi hệ thống..."
+
+    if [[ "$IS_MINT" == true ]]; then
+        log "Xác thực quyền quản trị để gỡ gói..."
+        sudo -v || die "Không xác thực được sudo."
+        sudo apt-get remove --purge -y gnome-online-accounts-gtk 2>/dev/null || true
+        success "Đã gỡ bỏ giao diện cấu hình Google Online Accounts trên Linux Mint."
+        warn "Lưu ý: Không tự động chạy apt autoremove để bảo vệ các gói phụ thuộc của Cinnamon."
+    elif [[ "$IS_KDE" == true ]]; then
+        systemctl --user stop rclone-gdrive.service 2>/dev/null || true
+        systemctl --user disable rclone-gdrive.service 2>/dev/null || true
+        rm -f "$SERVICE_FILE"
+        systemctl --user daemon-reload 2>/dev/null || true
+        systemctl --user reset-failed rclone-gdrive.service 2>/dev/null || true
+
+        fusermount3 -uz "$TARGET_DIR" 2>/dev/null || fusermount -uz "$TARGET_DIR" 2>/dev/null || true
+        pkill -9 -f "rclone mount.*GoogleDrive" 2>/dev/null || true
+
+        if command -v rclone >/dev/null 2>&1; then
+            rclone config delete drive 2>/dev/null || true
+        fi
+
+        # Xóa bookmark trên Dolphin
+        USER_PLACES="$HOME/.local/share/user-places.xbel"
+        if [[ -f "$USER_PLACES" ]]; then
+            sed -i '/<bookmark href="gdrive:\/">/,/<\/bookmark>/d' "$USER_PLACES" 2>/dev/null || true
+            sed -i '/<bookmark href="file:\/\/.*GoogleDrive">/,/<\/bookmark>/d' "$USER_PLACES" 2>/dev/null || true
+        fi
+
+        # Xóa thư mục trống
+        if [[ -d "$TARGET_DIR" && -z "$(ls -A "$TARGET_DIR")" ]]; then
+            rmdir "$TARGET_DIR" 2>/dev/null || true
+        fi
+
+        success "Đã gỡ bỏ hoàn toàn dịch vụ, remote 'drive:', bookmark Dolphin và thư mục $TARGET_DIR."
+    fi
+
+    echo
+    success "Hoàn tất gỡ bỏ Google Drive. Kết thúc chương trình."
+    exit 0
+}
+
+echo
+echo -e "${CYAN}=====================================================${NC}"
+if [[ "$IS_INSTALLED" == true ]]; then
+    warn "PHÁT HIỆN MÁY ĐÃ CÀI ĐẶT GOOGLE DRIVE."
+    echo "  1) Gỡ bỏ hoàn toàn Google Drive khỏi máy"
+    echo "  2) Thoát (Giữ nguyên hiện trạng)"
+    read -rp "Nhập lựa chọn của bạn [1/2] (Mặc định: 2 - Thoát): " CHOICE < /dev/tty || CHOICE="2"
+
+    if [[ "$CHOICE" == "1" ]]; then
+        uninstall_gdrive
+    else
+        log "Giữ nguyên cài đặt hiện tại. Thoát chương trình."
+        exit 0
+    fi
+else
+    log "Hệ thống chưa cài đặt Google Drive."
+    read -rp "Bạn có muốn cài đặt Google Drive không? [y/N] (N = Thoát): " CONFIRM_INSTALL < /dev/tty || CONFIRM_INSTALL="n"
+
+    if [[ "${CONFIRM_INSTALL,,}" != "y" && "${CONFIRM_INSTALL,,}" != "yes" ]]; then
+        log "Hủy cài đặt. Thoát chương trình."
+        exit 0
+    fi
+fi
+echo -e "${CYAN}=====================================================${NC}"
+echo
 
 #=========================================================
 # 4. SUDO CHECK & KEEPALIVE
@@ -116,7 +204,6 @@ success "Cập nhật Package Index thành công."
 # 6. SELECT INSTALLATION METHOD & INSTALL
 #=========================================================
 
-TARGET_DIR="$HOME/GoogleDrive"
 mkdir -p "$TARGET_DIR"
 
 if [[ "$IS_MINT" == true ]]; then
@@ -174,8 +261,6 @@ elif [[ "$IS_KDE" == true ]]; then
     fi
 
     # Cấu hình systemd user service chuẩn notify
-    SERVICE_DIR="$HOME/.config/systemd/user"
-    SERVICE_FILE="$SERVICE_DIR/rclone-gdrive.service"
     mkdir -p "$SERVICE_DIR"
 
     cat <<'EOF' > "$SERVICE_FILE"
@@ -344,7 +429,7 @@ echo "Phương thức  : $INSTALL_MODE"
 echo "Thời gian    : ${ELAPSED} giây"
 
 echo
-success "Hoàn tất cài đặt Google Drive Integrator 4.2."
+success "Hoàn tất cài đặt Google Drive Integrator 4.3."
 
 #=========================================================
 # 9. OPTIONAL: INTEGRATE GOOGLE DRIVE COMPUTERS (MAY TINH)
