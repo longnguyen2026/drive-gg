@@ -2,6 +2,10 @@
 ```` bash
 bash <(curl -fsSL https://raw.githubusercontent.com/longnguyen2026/drive-gg/main/install.sh)
 ````
+# Liên kết thư mục máy tính thành ổ đĩa
+```` bash
+bash <(curl -fsSL https://raw.githubusercontent.com/longnguyen2026/drive-gg/main/maytinh.sh)
+````
 
 # Gỡ và dọn dẹp drive cũ
 ```` bash
