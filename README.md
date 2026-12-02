@@ -4,7 +4,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/longnguyen2026/drive-gg/main
 ````
 # Liên kết thư mục máy tính thành ổ đĩa
 ```` bash
-bash <(curl -fsSL https://raw.githubusercontent.com/longnguyen2026/drive-gg/main/maytinh.sh)
+bash <(curl -fsSL "https://raw.githubusercontent.com/longnguyen2026/drive-gg/main/maytinh.sh?t=$(date +%s)")
 ````
 
 # Gỡ và dọn dẹp drive cũ
