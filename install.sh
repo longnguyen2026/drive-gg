@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #=========================================================
 # Universal Google Drive Integrator
-# Linux Mint 22.x / Kubuntu 24.04+ / Ubuntu KDE
+# Linux Mint 22.x / 27 / Kubuntu 24.04+ / Ubuntu KDE
 # Author  : Long Nguyen
-# Script  : install-google-drive.sh
-# Version : 4.3 ngày 02.12.2026
+# Script  : install.sh
+# Version : 4.4 ngày 02.12.2026
 #=========================================================
 
 set -Eeuo pipefail
@@ -31,7 +31,7 @@ clear 2>/dev/null || true
 
 echo -e "${BLUE}"
 echo "====================================================="
-echo "          GOOGLE DRIVE INTEGRATOR 4.3"
+echo "          GOOGLE DRIVE INTEGRATOR 4.4"
 echo "          Linux Mint / Kubuntu / Ubuntu KDE"
 echo "          Author: Long Nguyen"
 echo "====================================================="
@@ -83,73 +83,67 @@ else
 fi
 
 #=========================================================
-# 3. GRAPHICAL SESSION CHECK & INSTALLATION STATUS CHECK
+# 3. INSTALLATION STATUS CHECK (GỠ BỎ HOẶC CÀI ĐẶT)
 #=========================================================
-
-HAS_GUI=false
-if [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
-    HAS_GUI=true
-fi
 
 TARGET_DIR="$HOME/GoogleDrive"
 SERVICE_DIR="$HOME/.config/systemd/user"
 SERVICE_FILE="$SERVICE_DIR/rclone-gdrive.service"
 
 IS_INSTALLED=false
-
-if [[ "$IS_MINT" == true ]]; then
-    if dpkg-query -W -f='${Status}' "gnome-online-accounts-gtk" 2>/dev/null | grep -q "install ok installed" && \
-       dpkg-query -W -f='${Status}' "gvfs-backends" 2>/dev/null | grep -q "install ok installed"; then
-        IS_INSTALLED=true
-    fi
-elif [[ "$IS_KDE" == true ]]; then
-    if [[ -f "$SERVICE_FILE" ]] || mountpoint -q "$TARGET_DIR" 2>/dev/null || pgrep -f "rclone mount.*GoogleDrive" >/dev/null 2>&1; then
-        IS_INSTALLED=true
-    fi
+if [[ -f "$SERVICE_FILE" ]] || mountpoint -q "$TARGET_DIR" 2>/dev/null || pgrep -f "rclone mount.*GoogleDrive" >/dev/null 2>&1; then
+    IS_INSTALLED=true
 fi
 
-# Hàm gỡ bỏ hoàn toàn Google Drive
+# Hàm gỡ bỏ hoàn toàn Google Drive (và MayTinh nếu có)
 uninstall_gdrive() {
     echo
     warn "Đang tiến hành gỡ bỏ cấu hình Google Drive khỏi hệ thống..."
 
-    if [[ "$IS_MINT" == true ]]; then
-        log "Xác thực quyền quản trị để gỡ gói..."
-        sudo -v || die "Không xác thực được sudo."
-        sudo apt-get remove --purge -y gnome-online-accounts-gtk 2>/dev/null || true
-        success "Đã gỡ bỏ giao diện cấu hình Google Online Accounts trên Linux Mint."
-        warn "Lưu ý: Không tự động chạy apt autoremove để bảo vệ các gói phụ thuộc của Cinnamon."
-    elif [[ "$IS_KDE" == true ]]; then
-        systemctl --user stop rclone-gdrive.service 2>/dev/null || true
-        systemctl --user disable rclone-gdrive.service 2>/dev/null || true
-        rm -f "$SERVICE_FILE"
-        systemctl --user daemon-reload 2>/dev/null || true
-        systemctl --user reset-failed rclone-gdrive.service 2>/dev/null || true
+    systemctl --user stop rclone-gdrive.service 2>/dev/null || true
+    systemctl --user disable rclone-gdrive.service 2>/dev/null || true
+    rm -f "$SERVICE_FILE"
 
-        fusermount3 -uz "$TARGET_DIR" 2>/dev/null || fusermount -uz "$TARGET_DIR" 2>/dev/null || true
-        pkill -9 -f "rclone mount.*GoogleDrive" 2>/dev/null || true
-
-        if command -v rclone >/dev/null 2>&1; then
-            rclone config delete drive 2>/dev/null || true
-        fi
-
-        # Xóa bookmark trên Dolphin
-        USER_PLACES="$HOME/.local/share/user-places.xbel"
-        if [[ -f "$USER_PLACES" ]]; then
-            sed -i '/<bookmark href="gdrive:\/">/,/<\/bookmark>/d' "$USER_PLACES" 2>/dev/null || true
-            sed -i '/<bookmark href="file:\/\/.*GoogleDrive">/,/<\/bookmark>/d' "$USER_PLACES" 2>/dev/null || true
-        fi
-
-        # Xóa thư mục trống
-        if [[ -d "$TARGET_DIR" && -z "$(ls -A "$TARGET_DIR")" ]]; then
-            rmdir "$TARGET_DIR" 2>/dev/null || true
-        fi
-
-        success "Đã gỡ bỏ hoàn toàn dịch vụ, remote 'drive:', bookmark Dolphin và thư mục $TARGET_DIR."
+    # Gỡ luôn service MayTinh nếu đang tồn tại để tránh lỗi mất remote
+    if [[ -f "$SERVICE_DIR/rclone-maytinh.service" ]]; then
+        systemctl --user stop rclone-maytinh.service 2>/dev/null || true
+        systemctl --user disable rclone-maytinh.service 2>/dev/null || true
+        rm -f "$SERVICE_DIR/rclone-maytinh.service"
+        fusermount3 -uz "$HOME/MayTinh" 2>/dev/null || fusermount -uz "$HOME/MayTinh" 2>/dev/null || true
+        pkill -9 -f "rclone mount.*MayTinh" 2>/dev/null || true
+        [[ -d "$HOME/MayTinh" && -z "$(ls -A "$HOME/MayTinh")" ]] && rmdir "$HOME/MayTinh" 2>/dev/null || true
     fi
 
-    echo
-    success "Hoàn tất gỡ bỏ Google Drive. Kết thúc chương trình."
+    systemctl --user daemon-reload 2>/dev/null || true
+    systemctl --user reset-failed 2>/dev/null || true
+
+    fusermount3 -uz "$TARGET_DIR" 2>/dev/null || fusermount -uz "$TARGET_DIR" 2>/dev/null || true
+    pkill -9 -f "rclone mount.*GoogleDrive" 2>/dev/null || true
+
+    if command -v rclone >/dev/null 2>&1; then
+        rclone config delete drive 2>/dev/null || true
+    fi
+
+    # Xóa bookmark trên Nemo (GTK)
+    GTK_BOOKMARKS="$HOME/.config/gtk-3.0/bookmarks"
+    if [[ -f "$GTK_BOOKMARKS" ]]; then
+        sed -i "\|file://$TARGET_DIR|d" "$GTK_BOOKMARKS" 2>/dev/null || true
+        sed -i "\|file://$HOME/MayTinh|d" "$GTK_BOOKMARKS" 2>/dev/null || true
+    fi
+
+    # Xóa bookmark trên Dolphin (KDE)
+    USER_PLACES="$HOME/.local/share/user-places.xbel"
+    if [[ -f "$USER_PLACES" ]]; then
+        sed -i '/<bookmark href="gdrive:\/">/,/<\/bookmark>/d' "$USER_PLACES" 2>/dev/null || true
+        sed -i '/<bookmark href="file:\/\/.*GoogleDrive">/,/<\/bookmark>/d' "$USER_PLACES" 2>/dev/null || true
+        sed -i '/<bookmark href="file:\/\/.*MayTinh">/,/<\/bookmark>/d' "$USER_PLACES" 2>/dev/null || true
+    fi
+
+    if [[ -d "$TARGET_DIR" && -z "$(ls -A "$TARGET_DIR")" ]]; then
+        rmdir "$TARGET_DIR" 2>/dev/null || true
+    fi
+
+    success "Đã gỡ bỏ hoàn toàn dịch vụ, remote 'drive:', lối tắt và thư mục $TARGET_DIR."
     exit 0
 }
 
@@ -191,7 +185,7 @@ SUDO_PID=$!
 trap 'kill "$SUDO_PID" 2>/dev/null || true; error "Lỗi tại dòng $LINENO"; exit 1' ERR
 
 #=========================================================
-# 5. UPDATE PACKAGE INDEX (Chống dừng script do PPA lỗi)
+# 5. UPDATE PACKAGE INDEX & INSTALL PACKAGES
 #=========================================================
 
 log "Cập nhật danh sách gói..."
@@ -200,173 +194,118 @@ sudo apt-get update -o Acquire::AllowInsecureRepositories=true -o Acquire::Allow
 }
 success "Cập nhật Package Index thành công."
 
-#=========================================================
-# 6. SELECT INSTALLATION METHOD & INSTALL
-#=========================================================
+INSTALL_MODE="Rclone Native FUSE Mount"
+PACKAGES=(
+    rclone
+    fuse3
+)
 
-mkdir -p "$TARGET_DIR"
-
-if [[ "$IS_MINT" == true ]]; then
-
-    INSTALL_MODE="GVFS + GNOME Online Accounts GTK"
-    log "Phương thức: Google Drive qua GVFS."
-
-    PACKAGES=(
-        gnome-online-accounts-gtk
-        gvfs
-        gvfs-backends
-        gvfs-fuse
-    )
-
-    MISSING_PACKAGES=()
-    for pkg in "${PACKAGES[@]}"; do
-        if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed"; then
-            success "$pkg: Đã cài đặt."
-        else
-            warn "$pkg: Chưa cài đặt."
-            MISSING_PACKAGES+=("$pkg")
-        fi
-    done
-
-    if (( ${#MISSING_PACKAGES[@]} > 0 )); then
-        log "Đang cài đặt các gói còn thiếu..."
-        sudo apt-get install -y "${MISSING_PACKAGES[@]}"
-        success "Cài đặt hoàn tất."
+MISSING_PACKAGES=()
+for pkg in "${PACKAGES[@]}"; do
+    if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed"; then
+        success "$pkg: Đã cài đặt."
+    else
+        warn "$pkg: Chưa cài đặt."
+        MISSING_PACKAGES+=("$pkg")
     fi
+done
 
-elif [[ "$IS_KDE" == true ]]; then
+if (( ${#MISSING_PACKAGES[@]} > 0 )); then
+    log "Đang cài đặt các gói còn thiếu (bỏ qua trigger man-db chậm)..."
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${MISSING_PACKAGES[@]}" < /dev/tty
+    success "Cài đặt hoàn tất."
+fi
 
-    INSTALL_MODE="Rclone Native FUSE Mount"
-    log "Phương thức: Google Drive qua Rclone FUSE (Dolphin Places)."
+kill "$SUDO_PID" 2>/dev/null || true
 
-    PACKAGES=(
-        rclone
-        fuse3
-    )
+#=========================================================
+# 6. CONFIGURE RCLONE & SYSTEMD SERVICE
+#=========================================================
 
-    MISSING_PACKAGES=()
-    for pkg in "${PACKAGES[@]}"; do
-        if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed"; then
-            success "$pkg: Đã cài đặt."
-        else
-            warn "$pkg: Chưa cài đặt."
-            MISSING_PACKAGES+=("$pkg")
-        fi
-    done
+mkdir -p "$TARGET_DIR" "$SERVICE_DIR"
 
-    if (( ${#MISSING_PACKAGES[@]} > 0 )); then
-        log "Đang cài đặt các gói còn thiếu..."
-        sudo apt-get install -y "${MISSING_PACKAGES[@]}"
-        success "Cài đặt hoàn tất."
-    fi
+RCLONE_BIN=$(which rclone)
+FUSERMOUNT_BIN=$(which fusermount3 || which fusermount)
 
-    # Cấu hình systemd user service chuẩn notify
-    mkdir -p "$SERVICE_DIR"
-
-    cat <<'EOF' > "$SERVICE_FILE"
+cat <<EOF > "$SERVICE_FILE"
 [Unit]
 Description=Mount Google Drive via Rclone
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=notify
-ExecStartPre=/bin/sh -c 'fusermount -uz %h/GoogleDrive 2>/dev/null || true'
-ExecStart=/usr/bin/rclone mount drive: %h/GoogleDrive \
+Type=simple
+ExecStartPre=/bin/sh -c '${FUSERMOUNT_BIN} -uz %h/GoogleDrive 2>/dev/null || true'
+ExecStart=${RCLONE_BIN} mount drive: %h/GoogleDrive \
   --vfs-cache-mode full \
   --vfs-cache-max-age 24h \
   --vfs-read-chunk-size 32M \
   --buffer-size 32M \
   --dir-cache-time 72h
-ExecStop=/bin/fusermount -uz %h/GoogleDrive
+ExecStop=${FUSERMOUNT_BIN} -uz %h/GoogleDrive
 Restart=on-failure
-RestartSec=5
+RestartSec=10
 
 [Install]
 WantedBy=default.target
 EOF
 
-    systemctl --user daemon-reload
-
+# Kiểm tra remote 'drive:' đã có token hợp lệ hay chưa
+DRIVE_CONFIGURED=false
+if rclone listremotes 2>/dev/null | grep -q "^drive:"; then
+    if rclone config show drive 2>/dev/null | grep -q "token ="; then
+        DRIVE_CONFIGURED=true
+    fi
 fi
 
-kill "$SUDO_PID" 2>/dev/null || true
+if [[ "$DRIVE_CONFIGURED" == false ]]; then
+    echo
+    echo -e "${YELLOW}=====================================================${NC}"
+    echo -e "${YELLOW}       ĐANG MỞ KẾT NỐI GOOGLE TRÊN TRÌNH DUYỆT       ${NC}"
+    echo -e "${YELLOW}=====================================================${NC}"
+    log "Trình duyệt sẽ tự động mở 1 LẦN DUY NHẤT để ủy quyền..."
+    log "Vui lòng đăng nhập Gmail và bấm 'Cho phép' (Allow)."
+    echo "-----------------------------------------------------"
+
+    rclone config delete drive 2>/dev/null || true
+    rclone config create drive drive scope drive config_is_local true < /dev/tty
+
+    success "Đã xác thực và lưu cấu hình Google Drive thành công!"
+else
+    log "Đã tìm thấy cấu hình remote 'drive' hợp lệ trên máy."
+fi
+
+# Giải phóng điểm mount cũ nếu bị kẹt
+${FUSERMOUNT_BIN} -uz "$TARGET_DIR" 2>/dev/null || true
+
+log "Kích hoạt và nạp chạy Systemd Mount Service..."
+systemctl --user daemon-reload
+systemctl --user reset-failed rclone-gdrive.service 2>/dev/null || true
+systemctl --user enable --now rclone-gdrive.service 2>/dev/null || true
+sleep 2
 
 #=========================================================
-# 7. LAUNCH CONFIGURATION & FINISH
+# 7. PIN BOOKMARKS (NEMO & DOLPHIN)
 #=========================================================
 
-echo
-log "Phương thức cài đặt: $INSTALL_MODE"
+# 7.1 Ghim vào Nemo / GTK Bookmarks (Linux Mint)
+GTK_BOOKMARKS="$HOME/.config/gtk-3.0/bookmarks"
+mkdir -p "$(dirname "$GTK_BOOKMARKS")"
+touch "$GTK_BOOKMARKS"
+if ! grep -q "file://$TARGET_DIR" "$GTK_BOOKMARKS"; then
+    echo "file://$TARGET_DIR GoogleDrive" >> "$GTK_BOOKMARKS"
+    log "Đã ghim lối tắt GoogleDrive vào cột Bookmarks của Nemo."
+fi
 
-if [[ "$IS_MINT" == true ]]; then
+# 7.2 Ghim vào Dolphin Places (Kubuntu / KDE)
+USER_PLACES="$HOME/.local/share/user-places.xbel"
+if [[ -f "$USER_PLACES" ]]; then
+    sed -i '/<bookmark href="gdrive:\/">/,/<\/bookmark>/d' "$USER_PLACES" 2>/dev/null || true
+    sed -i '/<bookmark href="file:\/\/.*GoogleDrive">/,/<\/bookmark>/d' "$USER_PLACES" 2>/dev/null || true
 
-    if [[ "$HAS_GUI" == true ]] && command -v gnome-online-accounts-gtk >/dev/null 2>&1; then
-        log "Mở Google Online Accounts..."
-        gnome-online-accounts-gtk >/dev/null 2>&1 &
-    fi
-
-    cat <<'EOF'
-
-=====================================================
-HƯỚNG DẪN SỬ DỤNG GOOGLE DRIVE - LINUX MINT
-=====================================================
-
-1. Cửa sổ Online Accounts sẽ hiển thị -> Chọn Google.
-2. Đăng nhập và cho phép cấp quyền.
-3. Mở Nemo -> Chọn mục Network -> Chọn Google Drive.
-
-=====================================================
-
-EOF
-
-elif [[ "$IS_KDE" == true ]]; then
-
-    # Kiểm tra chính xác remote tên 'drive:' đã có token hợp lệ hay chưa
-    DRIVE_CONFIGURED=false
-    if rclone listremotes 2>/dev/null | grep -q "^drive:"; then
-        if rclone config show drive 2>/dev/null | grep -q "token ="; then
-            DRIVE_CONFIGURED=true
-        fi
-    fi
-
-    if [[ "$DRIVE_CONFIGURED" == false ]]; then
-        echo
-        echo -e "${YELLOW}=====================================================${NC}"
-        echo -e "${YELLOW}       ĐANG MỞ KẾT NỐI GOOGLE TRÊN TRÌNH DUYỆT       ${NC}"
-        echo -e "${YELLOW}=====================================================${NC}"
-        log "Trình duyệt sẽ tự động mở 1 LẦN DUY NHẤT để ủy quyền..."
-        log "Vui lòng đăng nhập Gmail và bấm 'Cho phép' (Allow)."
-        echo "-----------------------------------------------------"
-
-        # Dọn sạch remote drive cũ nếu chưa có token hoặc lỗi cấu hình
-        rclone config delete drive 2>/dev/null || true
-
-        # Tự động kết nối, tự mở trình duyệt và lưu thẳng vào rclone.conf (chỉ mở 1 lần duy nhất)
-        rclone config create drive drive scope drive config_is_local true < /dev/tty
-
-        success "Đã xác thực và lưu cấu hình Google Drive thành công!"
-    else
-        log "Đã tìm thấy cấu hình remote 'drive' hợp lệ trên máy."
-    fi
-
-    # Giải phóng điểm mount cũ nếu bị kẹt
-    fusermount -uz "$TARGET_DIR" 2>/dev/null || true
-
-    log "Kích hoạt và nạp chạy Systemd Mount Service..."
-    systemctl --user daemon-reload
-    systemctl --user enable --now rclone-gdrive.service 2>/dev/null || true
-    sleep 3
-
-    # Ghim thư mục vào Dolphin Places (dọn dẹp bookmark cũ)
-    USER_PLACES="$HOME/.local/share/user-places.xbel"
-    if [[ -f "$USER_PLACES" ]]; then
-        sed -i '/<bookmark href="gdrive:\/">/,/<\/bookmark>/d' "$USER_PLACES" 2>/dev/null || true
-        sed -i '/<bookmark href="file:\/\/.*GoogleDrive">/,/<\/bookmark>/d' "$USER_PLACES" 2>/dev/null || true
-        
-        log "Ghim lối tắt Google Drive vào thanh điều hướng Dolphin..."
-        sed -i 's|</xbel>||' "$USER_PLACES"
-        cat <<EOF >> "$USER_PLACES"
+    log "Đã ghim lối tắt Google Drive vào thanh điều hướng Dolphin."
+    sed -i 's|</xbel>||' "$USER_PLACES"
+    cat <<EOF >> "$USER_PLACES"
  <bookmark href="file://$TARGET_DIR">
   <title>Google Drive</title>
   <info>
@@ -381,35 +320,6 @@ elif [[ "$IS_KDE" == true ]]; then
  </bookmark>
 </xbel>
 EOF
-    fi
-
-    cat <<EOF
-
-=====================================================
-HƯỚNG DẪN SỬ DỤNG GOOGLE DRIVE - KUBUNTU / KDE
-=====================================================
-
-1. Thư mục gắn tại máy : $TARGET_DIR
-2. Trạng thái kết nối   :
-EOF
-
-    if systemctl --user is-active --quiet rclone-gdrive.service; then
-        cat <<'EOF'
-   -> KẾT NỐI THÀNH CÔNG (Active Running).
-   -> File đã sẵn sàng trong Dolphin -> Cột Places bên trái!
-EOF
-    else
-        cat <<'EOF'
-   -> CHƯA KÍCH HOẠT: Hãy đảm bảo đã hoàn tất xác thực trên trình duyệt.
-   -> Chạy lại script để kích hoạt service.
-EOF
-    fi
-
-    cat <<'EOF'
-=====================================================
-
-EOF
-
 fi
 
 #=========================================================
@@ -419,6 +329,7 @@ fi
 END_TIME=$(date +%s)
 ELAPSED=$((END_TIME - START_TIME))
 
+echo
 echo -e "${GREEN}====================================================="
 echo "         GOOGLE DRIVE SETUP COMPLETED"
 echo "====================================================="
@@ -426,10 +337,17 @@ echo -e "${NC}"
 
 echo "Hệ điều hành : $OS_NAME $OS_VERSION"
 echo "Phương thức  : $INSTALL_MODE"
+echo "Thư mục gắn  : $TARGET_DIR"
 echo "Thời gian    : ${ELAPSED} giây"
 
+if systemctl --user is-active --quiet rclone-gdrive.service; then
+    success "Trạng thái service: Active (Running)."
+else
+    warn "Service chưa chạy. Kiểm tra bằng lệnh: systemctl --user status rclone-gdrive.service"
+fi
+
 echo
-success "Hoàn tất cài đặt Google Drive Integrator 4.3."
+success "Hoàn tất cài đặt Google Drive Integrator 4.4."
 
 #=========================================================
 # 9. OPTIONAL: INTEGRATE GOOGLE DRIVE COMPUTERS (MAY TINH)
