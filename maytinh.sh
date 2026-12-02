@@ -13,6 +13,57 @@ SERVICE_FILE="$SERVICE_DIR/rclone-maytinh.service"
 RCLONE_BIN=$(which rclone)
 FUSERMOUNT_BIN=$(which fusermount3 || which fusermount)
 
+# Hàm thêm lối tắt vào Dolphin (KDE) và Nemo/Files (GTK)
+add_file_manager_bookmark() {
+    # 1. Thêm vào GTK Bookmarks (Nemo trên Linux Mint / Files trên Zorin)
+    GTK_BOOKMARKS="$HOME/.config/gtk-3.0/bookmarks"
+    mkdir -p "$(dirname "$GTK_BOOKMARKS")"
+    touch "$GTK_BOOKMARKS"
+    if ! grep -q "file://${MOUNT_DIR}" "$GTK_BOOKMARKS"; then
+        echo "file://${MOUNT_DIR} MayTinh" >> "$GTK_BOOKMARKS"
+    fi
+
+    # 2. Thêm vào Dolphin Places (Kubuntu / KDE Plasma)
+    KDE_PLACES="$HOME/.local/share/user-places.xbel"
+    if [ -f "$KDE_PLACES" ] && ! grep -q "file://${MOUNT_DIR}" "$KDE_PLACES"; then
+        python3 -c "
+import xml.etree.ElementTree as ET, os
+path = os.path.expanduser('~/.local/share/user-places.xbel')
+tree = ET.parse(path)
+root = tree.getroot()
+bm = ET.SubElement(root, 'bookmark', {'href': 'file://${MOUNT_DIR}'})
+title = ET.SubElement(bm, 'title')
+title.text = 'MayTinh'
+info = ET.SubElement(bm, 'info')
+meta = ET.SubElement(info, 'metadata', {'owner': 'http://freedesktop.org'})
+ET.SubElement(meta, 'bookmark:icon', {'name': 'folder-remote'})
+tree.write(path, encoding='utf-8', xml_declaration=True)
+" 2>/dev/null
+    fi
+}
+
+# Hàm xóa lối tắt khỏi Dolphin và Nemo khi gỡ cài đặt
+remove_file_manager_bookmark() {
+    GTK_BOOKMARKS="$HOME/.config/gtk-3.0/bookmarks"
+    if [ -f "$GTK_BOOKMARKS" ]; then
+        sed -i "\|file://${MOUNT_DIR}|d" "$GTK_BOOKMARKS"
+    fi
+
+    KDE_PLACES="$HOME/.local/share/user-places.xbel"
+    if [ -f "$KDE_PLACES" ]; then
+        python3 -c "
+import xml.etree.ElementTree as ET, os
+path = os.path.expanduser('~/.local/share/user-places.xbel')
+tree = ET.parse(path)
+root = tree.getroot()
+for bm in list(root.findall('bookmark')):
+    if bm.get('href') == 'file://${MOUNT_DIR}':
+        root.remove(bm)
+tree.write(path, encoding='utf-8', xml_declaration=True)
+" 2>/dev/null
+    fi
+}
+
 # Hàm hiển thị thông báo GUI hoặc Terminal
 show_msg() {
     local title="$1"
@@ -29,7 +80,7 @@ show_msg() {
     echo -e "${GREEN}[$title] $text${NC}"
 }
 
-# Hàm gỡ bỏ hoàn toàn mount và service
+# Hàm gỡ bỏ hoàn toàn mount, service và bookmark
 uninstall_maytinh() {
     echo -e "${YELLOW}[*] Dang dung service va go mount thu muc MayTinh...${NC}"
     systemctl --user stop rclone-maytinh.service 2>/dev/null
@@ -38,13 +89,13 @@ uninstall_maytinh() {
     systemctl --user daemon-reload
     systemctl --user reset-failed rclone-maytinh.service 2>/dev/null
 
-    # Gỡ điểm mount (bao gồm cả mount chạy tay bằng --daemon trước đó)
     if [ -n "$FUSERMOUNT_BIN" ]; then
         $FUSERMOUNT_BIN -uz "$MOUNT_DIR" 2>/dev/null
     fi
-    pkill -f "rclone mount.*MayTinh" 2>/dev/null
+    pkill -9 -f "rclone mount.*MayTinh" 2>/dev/null
 
-    # Xóa thư mục trống nếu không còn dữ liệu bên trong
+    remove_file_manager_bookmark
+
     if [ -d "$MOUNT_DIR" ] && [ -z "$(ls -A "$MOUNT_DIR")" ]; then
         rmdir "$MOUNT_DIR"
     fi
@@ -104,7 +155,7 @@ if [ "$IS_INSTALLED" = true ]; then
         echo -e "${YELLOW}[*] Dang don dep cau hinh cu de cai dat lai...${NC}"
         systemctl --user stop rclone-maytinh.service 2>/dev/null
         [ -n "$FUSERMOUNT_BIN" ] && $FUSERMOUNT_BIN -uz "$MOUNT_DIR" 2>/dev/null
-        pkill -f "rclone mount.*MayTinh" 2>/dev/null
+        pkill -9 -f "rclone mount.*MayTinh" 2>/dev/null
         sleep 1
     else
         echo -e "${CYAN}[*] Huy thao tac. Giu nguyen trang thai hien tai.${NC}"
@@ -194,7 +245,7 @@ RestartSec=10
 WantedBy=default.target
 EOF
 
-# 7. KÍCH HOẠT DỊCH VỤ
+# 7. KÍCH HOẠT DỊCH VỤ VÀ GHIM VÀO TRÌNH QUẢN LÝ TỆP
 systemctl --user daemon-reload
 systemctl --user reset-failed rclone-maytinh.service 2>/dev/null
 systemctl --user enable --now rclone-maytinh.service
@@ -202,9 +253,10 @@ systemctl --user enable --now rclone-maytinh.service
 sleep 2
 
 if systemctl --user is-active --quiet rclone-maytinh.service; then
+    add_file_manager_bookmark
     echo -e "${GREEN}==========================================================${NC}"
     echo -e "${GREEN} THANH CONG! Thu muc da duoc mount tai: ${MOUNT_DIR}${NC}"
-    echo -e "${GREEN} Dich vu da luu vinh vien va tu chay khi khoi dong may.${NC}"
+    echo -e "${GREEN} Da ghim loi tat vao trinh quan ly tep va tu khoi dong.${NC}"
     echo -e "${GREEN}==========================================================${NC}"
     
     if command -v notify-send &> /dev/null; then
